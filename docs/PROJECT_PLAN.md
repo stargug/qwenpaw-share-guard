@@ -15,9 +15,9 @@
 - [x] **M1（2026-12-25）**：完成零依赖 TypeScript 核心引擎（13 条分级规则、身份证/Luhn 算法防误报、重叠消解、保形脱敏、零明文报告）
 - [x] **M2（2026-12-25）**：对齐 `agentscope-ai/QwenPaw` 规范构建 `workspace/`、`SKILL.md`、`.well-known/agent-card.json` 与 `scripts/check-card.mjs` 门禁
 - [x] **M3（2026-12-25）**：完成 4 份 100% 合成演示样例、3 套自动化测试与参赛文档草稿
-- [ ] **M4（待用户操作）**：在 GitHub 新建公开仓库并推送代码，确认 Actions/Secrets 扫描零告警
-- [ ] **M5（待用户操作）**：在 ModelScope AgentHub 发布 Agent Card 并附 GitHub 互链
-- [ ] **M6（待用户操作）**：参考 [SUBMISSION_POST.md](SUBMISSION_POST.md) 在魔搭社区发帖并提交大赛表单
+- [x] **M4（2026-12-25）**：在 GitHub 新建公开仓库 `https://github.com/stargug/qwenpaw-share-guard` 并推送代码
+- [ ] **M5（待登录魔搭后执行）**：在 [ModelScope AgentHub](https://modelscope.cn/agents) 发布 QwenPaw Agent Card 并附 GitHub 互链
+- [ ] **M6（待登录魔搭与 AgentScope 后执行）**：在 [魔搭社区发帖页](https://modelscope.cn/posts/create) 发布 [SUBMISSION_POST.md](SUBMISSION_POST.md)（已含 3 个可复现案例），在 [AgentScope 设置页](https://platform.agentscope.io/settings) 绑定魔搭账号，并前往 [大赛提交页](https://platform.agentscope.io/qwenpaw-contest) 提交表单
 - [ ] **M7（可选加分）**：基于本引擎封装 `qwenpaw-share-guard-plugin` 同步冲击赛道二（功能扩展插件，一人每赛道可投最多 3 件）
 
 ---
@@ -39,6 +39,7 @@
 - **下次继续可直接执行的命令**：
   - `cd d:\Antigravity\qwenpaw-share-guard && npm run verify`
 - **待补充项**：
-  1. GitHub 仓库 URL（推送后回填到 `docs/SUBMISSION_POST.md` 与 ModelScope 页面）；
-  2. ModelScope AgentHub 作品详情页 URL（创建后回填到 `README.md` 与 GitHub 仓库描述）。
-  3. 实测完成后更新 [ledger.md](../../sub-offset-hub/ledger.md) 中的参赛与获奖状态。
+  1. GitHub 仓库 URL：`https://github.com/stargug/qwenpaw-share-guard`（已推送）；
+  2. ModelScope AgentHub 作品详情页 URL（创建后回填到 `README.md` 与 `docs/SUBMISSION_POST.md`）；
+  3. 魔搭社区介绍帖 URL（发帖后提交至 `https://platform.agentscope.io/qwenpaw-contest`）；
+  4. 实测完成后更新 [ledger.md](../../sub-offset-hub/ledger.md) 中的参赛与获奖状态。

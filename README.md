@@ -1,6 +1,8 @@
 # qwenpaw-share-guard — 文档外发隐私审查员 (ShareGuard)
 
-面向 **QwenPaw × ModelScope AgentHub** 的 **零依赖确定性隐私扫描、算法校验防误报与保形脱敏 Agent Card**（参与 QwenPaw 开发大赛 · 赛道一：Agent Card 共创，课题：「文档对外分享前的隐私检查与脱敏」）。
+面向 **QwenPaw × ModelScope AgentHub** 的 **零依赖确定性隐私扫描、算法校验防误报与保形脱敏 Agent Card**（参与 [QwenPaw 开发大赛](https://modelscope.cn/events/463/%E6%AF%94%E8%B5%9B%E4%BB%8B%E7%BB%8D) · 赛道一：Agent Card 共创，课题：「文档对外分享前的隐私检查与脱敏」）。
+
+> 开源仓库：https://github.com/stargug/qwenpaw-share-guard ｜ 3 个可复现案例与实测输出见 [docs/SUBMISSION_POST.md](docs/SUBMISSION_POST.md)
 
 ---
 

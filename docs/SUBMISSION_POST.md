@@ -2,7 +2,7 @@
 
 > 课题方向：**文档对外分享前的隐私检查与脱敏**
 >
-> 开源仓库：`[待填：GitHub 公开仓库链接]` ｜ AgentHub 链接：`[待填：ModelScope AgentHub 作品链接]`
+> 开源仓库：`https://github.com/stargug/qwenpaw-share-guard` ｜ AgentHub 链接：`[发布后回填：https://modelscope.cn/agents/...]`
 
 ---
 
@@ -29,24 +29,81 @@
 
 ---
 
-## 三、30 秒本地复现
+## 三、3 个可复现案例（一键运行验证）
 
-环境要求：Node.js `>=22.18.0`（零第三方运行时依赖）。
+环境要求：Node.js `>=22.18.0`（零第三方运行时依赖）。先克隆仓库：
 
 ```bash
-git clone [待填仓库地址]
+git clone https://github.com/stargug/qwenpaw-share-guard.git
 cd qwenpaw-share-guard
-npm run demo         # 扫描 4 份 100% 虚构合成样例，生成脱敏副本与零明文报告
-npm run check:card   # 校验 QwenPaw 工作区与 A2A agent-card.json 一致性（输出 card ok）
-npm test             # 运行校验器、脱敏引擎与 CLI 门禁测试
 ```
 
-### 合成样例实测亮点
+### 案例 1：JSON 配置文件保形脱敏 + 占位符零误报
 
-- `examples/contacts-export.csv`：算法合法的合成身份证与 Luhn 银行卡精准命中，而 **18 位非法校验位订单号** 和 **16 位非法 Luhn 物流单号** 零误报。
-- `examples/app-config.sample.json`：真实形状合成密钥被替换为 `[SECRET_1]`，占位符 `"YOUR_API_KEY_HERE"` 与 `"${OPENAI_API_KEY}"` 原样保留，且脱敏后文件 **直接通过 `JSON.parse`**。
-- `examples/incident-debug.log`：数据库连接串整体替换为 `[DB_URI_1]`，未把内部 IP `10.24.8.15` 误拆成碎片。
-- `examples/meeting-notes.md`：两种写法的同一手机号均替换为 `[PHONE_1]`，同时在报告中提示阶段二关注“年度打包底价 18 万”等商业软敏感信息。
+- **要解决的问题**：分享示例配置时既要挡住真实形状密钥、内网域名和本机路径，又不能破坏 JSON 语法，也不能把教程里的占位符或版本号误报为泄露。
+- **输入**：`examples/app-config.sample.json`（含合成 `api_key`、`client_secret`、`api.gateway.local`、`/home/demo_dev/...`，以及不应误报的 `"version": "10.2.4"`、`"YOUR_API_KEY_HERE"`、`"${OPENAI_API_KEY}"`）。
+- **操作步骤**：
+  ```bash
+  node src/cli.ts scan examples/app-config.sample.json --out sanitized-output/cases/case1 --profile strict
+  node -e "const fs=require('node:fs'); const obj=JSON.parse(fs.readFileSync('sanitized-output/cases/case1/app-config.sample.sanitized.json','utf8')); console.log('OK keys=' + Object.keys(obj).join(','));"
+  ```
+- **预期结果**：结论为 `BLOCK`，仅替换真实形状的 2 处 P0 凭据和 2 处 P2 环境信息；保留模板占位符与版本号；脱敏副本可直接通过 `JSON.parse`。
+- **实际运行结果**：
+  ```text
+  [ShareGuard] 放行结论: BLOCK | 策略: strict
+  [ShareGuard] 已扫描 1 个文件（跳过 0 个），共命中 4 处（P0:2 / P1:0 / P2:2）
+  OK keys=_comment,serviceName,version,environment,upstreamHost,api_key,client_secret,templatePlaceholder,workspacePath
+  ```
+  输出副本中 `api_key` 替换为 `[SECRET_1]`、`client_secret` 替换为 `[SECRET_2]`、`upstreamHost` 替换为 `[INTERNAL_HOST_1]`、`workspacePath` 替换为 `[LOCAL_PATH_1]`，`version`（`10.2.4`）、`YOUR_API_KEY_HERE`、`${OPENAI_API_KEY}` 原样保留。
+
+### 案例 2：数据导出表算法校验防误报（GB 11643-1999 身份证 + Luhn 银行卡）
+
+- **要解决的问题**：传统正则会把 18 位订单号、16 位物流单号和示例邮箱误判为个人隐私（PII），造成大量噪音。
+- **输入**：`examples/contacts-export.csv`（第 2 行含算法合法的合成身份证号、合法 Luhn 银行卡号、手机号与业务邮箱；第 3 行含非法校验位 18 位订单号、非法 Luhn 16 位单号与 `user@example.com`）。
+- **操作步骤**：
+  ```bash
+  node src/cli.ts scan examples/contacts-export.csv --out sanitized-output/cases/case2 --profile strict
+  ```
+- **预期结果**：结论为 `WARN`（无 P0），第 2 行敏感字段全部脱敏，第 3 行非身份证订单号、非银行卡单号及 `example.com` 示例邮箱零误报原样保留。
+- **实际运行结果**：
+  ```text
+  [ShareGuard] 放行结论: WARN | 策略: strict
+  [ShareGuard] 已扫描 1 个文件（跳过 0 个），共命中 5 处（P0:0 / P1:5 / P2:0）
+  name,mobile,email,id_or_order_no,card_or_waybill_no,note
+  林小明,[PHONE_1],[EMAIL_1],[ID_CARD_1],[BANK_CARD_1],合成合法身份证与合法Luhn银行卡（应检出）
+  王小二,[PHONE_2],user@example.com,110101199506150011,8888123412341234,非法校验位18位订单号与非法Luhn单号（不应误报）
+  ```
+
+### 案例 3：排障日志 P0 门禁阻断（退出码 2）与数据库连接串重叠消解
+
+- **要解决的问题**：线上日志外发前需自动阻断含密码数据库连接串、Bearer Token、JWT，且同一条连接串里的内网 IP 不能被低等级规则切碎，重复出现的内网 IP 应复用同一占位符。
+- **输入**：`examples/incident-debug.log`（含合成 PostgreSQL 带密码 URI、Bearer 令牌、JWT，以及两次出现的 `192.168.10.42` 与正常健康检查日志）。
+- **操作步骤**：
+  ```bash
+  node src/cli.ts check examples/incident-debug.log --profile strict --fail-on-p0
+  # 记录退出码
+  node src/cli.ts scan examples/incident-debug.log --out sanitized-output/cases/case3 --profile strict
+  ```
+- **预期结果**：只读门禁 `check --fail-on-p0` 判定 `BLOCK` 并返回退出码 `2`；`scan` 将数据库连接串整体替换为 `[DB_URI_1]`（不拆碎内网 IP），两次出现的同一内网 IP 均复用 `[INTERNAL_IP_1]`，且生成的 `privacy-report.md` / `privacy-report.json` 不含任何敏感原文。
+- **实际运行结果**：
+  ```text
+  [ShareGuard] 放行结论: BLOCK | 策略: strict
+  [ShareGuard] 已扫描 1 个文件（跳过 0 个），共命中 5 处（P0:3 / P1:0 / P2:2）
+  退出码：2
+
+  # 脱敏副本关键行：
+  2026-12-25T10:12:04Z DEBUG db_connect uri=[DB_URI_1]
+  2026-12-25T10:12:06Z WARN  retry_upstream host=[INTERNAL_IP_1] latency_ms=842
+  2026-12-25T10:12:08Z DEBUG headers Authorization: Bearer [BEARER_TOKEN_1]
+  2026-12-25T10:12:09Z TRACE token=[JWT_1]
+  2026-12-25T10:12:11Z INFO  retry_upstream host=[INTERNAL_IP_1] status=200
+  ```
+
+### 全量工程自检命令
+
+```bash
+npm run verify   # 依次执行 tsc --noEmit、check:card（输出 card ok）、14 项测试与 4 份样例 Demo
+```
 
 ---
 
