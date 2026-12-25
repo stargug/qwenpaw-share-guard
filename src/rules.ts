@@ -19,7 +19,11 @@ const EXAMPLE_EMAIL_DOMAINS: readonly string[] = [
   "invalid",
 ];
 
-// 从捕获组提取精确值及其在原文中的偏移，保障 JSON/YAML/代码保形脱敏
+// 解码后的 Base64 若命中下列强敏感特征才告警，避免误报图片或正常哈希
+const BASE64_SECRET_SIGNATURE =
+  /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^\s:@]+:[^\s@]+@|\b(?:sk-(?:proj-|ant-|or-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b|\b(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*[^\s"'#,;]{8,})/i;
+
+// 从捕获组提取精确值及其在原文中的偏移，保障 JSON/YAML/URL/代码保形脱敏
 function extractCapturedGroup(
   match: RegExpExecArray,
   groupIndex: number
@@ -29,7 +33,6 @@ function extractCapturedGroup(
   if (captured === undefined || captured.length === 0) {
     return null;
   }
-  // 从捕获组前导位置定位，避免键名与值相同时误定位到键名上
   const searchStart = match.indices?.[groupIndex]?.[0];
   if (searchStart !== undefined) {
     return {
@@ -59,7 +62,6 @@ function isLikelyRealSecret(rawValue: string): boolean {
   if (/^https?:\/\//i.test(trimmed)) {
     return false;
   }
-  // 排除纯小写普通单词（如 production、disabled）
   if (/^[a-z_-]+$/.test(trimmed)) {
     return false;
   }
@@ -67,6 +69,22 @@ function isLikelyRealSecret(rawValue: string): boolean {
   const hasMixedClasses =
     /[a-zA-Z]/.test(trimmed) && (/\d/.test(trimmed) || /[^a-zA-Z0-9]/.test(trimmed));
   return entropy >= 2.4 || hasMixedClasses;
+}
+
+// 校验 Base64 编码串解码后是否为包含强凭据特征的可打印 ASCII 文本
+function isEncodedSecretPayload(rawValue: string): boolean {
+  if (rawValue.length < 24 || rawValue.length % 4 !== 0) {
+    return false;
+  }
+  try {
+    const decoded = Buffer.from(rawValue, "base64").toString("utf8");
+    if (!/^[\x20-\x7e\r\n\t]{12,}$/.test(decoded)) {
+      return false;
+    }
+    return BASE64_SECRET_SIGNATURE.test(decoded);
+  } catch {
+    return false;
+  }
 }
 
 // 过滤文档示例邮箱域名
@@ -93,7 +111,7 @@ function isStandalonePrivateIp(rawIp: string, match: RegExpExecArray): boolean {
   return !/[a-zA-Z0-9]/.test(nextChar);
 }
 
-// 默认检测规则集（覆盖 P0 凭据、P1 个人隐私、P2 内网与本机路径共 13 条核心规则）
+// 默认检测规则集（共 17 条：P0 凭据 8 条 / P1 个人隐私 5 条 / P2 内网与资产 4 条）
 export const DEFAULT_RULES: readonly DetectionRule[] = [
   {
     id: "private_key_block",
@@ -153,6 +171,30 @@ export const DEFAULT_RULES: readonly DetectionRule[] = [
     note: "极危：可能直接绕过身份认证",
   },
   {
+    id: "url_query_secret",
+    name: "URL 查询参数敏感令牌",
+    category: "credential",
+    severity: "P0",
+    pattern:
+      /[?&](?:token|access_token|refresh_token|api[_-]?key|apikey|sig|signature|secret|client_secret|password|passwd|auth_key)=([^&#\s"'`<>]{8,})/gid,
+    placeholderPrefix: "URL_SECRET",
+    extractValue: (match) => extractCapturedGroup(match, 1),
+    validate: (raw) => isLikelyRealSecret(raw),
+    description: "检测分享链接或日志 URL 中的签名/令牌参数（仅替换参数值）",
+    note: "极危：保留 URL 结构但移除敏感查询参数值",
+  },
+  {
+    id: "base64_encoded_secret",
+    name: "Base64 编码隐藏凭据",
+    category: "credential",
+    severity: "P0",
+    pattern: /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,240}={0,2}(?![A-Za-z0-9+/=])/gd,
+    placeholderPrefix: "B64_SECRET",
+    validate: (raw) => isEncodedSecretPayload(raw),
+    description: "解码校验 Base64 文本中隐藏的私钥、连接串或明文凭据",
+    note: "极危：疑似以 Base64 编码外泄的敏感凭据",
+  },
+  {
     id: "generic_secret_assignment",
     name: "敏感凭据字段赋值",
     category: "credential",
@@ -199,6 +241,17 @@ export const DEFAULT_RULES: readonly DetectionRule[] = [
     note: "个人联系方式：外发前建议脱敏",
   },
   {
+    id: "china_landline_phone",
+    name: "中国大陆固定电话",
+    category: "pii",
+    severity: "P1",
+    pattern:
+      /(?<![0-9A-Za-z-])(?:\(0[1-9]\d{1,2}\)|0[1-9]\d{1,2}-)[2-9]\d{6,7}(?![0-9A-Za-z-])/gd,
+    placeholderPrefix: "LANDLINE",
+    description: "检测带区号括号或连字符的中国大陆座机号码",
+    note: "办公/个人联系方式：对外发布前建议脱敏",
+  },
+  {
     id: "email_address",
     name: "电子邮箱地址",
     category: "pii",
@@ -233,6 +286,17 @@ export const DEFAULT_RULES: readonly DetectionRule[] = [
     note: "暴露内部服务命名规范与域名结构",
   },
   {
+    id: "china_license_plate",
+    name: "中国大陆机动车号牌",
+    category: "pii",
+    severity: "P2",
+    pattern:
+      /(?<![\u4e00-\u9fa5A-Za-z0-9])[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-HJ-NP-Z][·•\s-]?[A-HJ-NP-Z0-9]{4,5}[A-HJ-NP-Z0-9挂学警港澳](?![A-Za-z0-9])/gd,
+    placeholderPrefix: "LICENSE_PLATE",
+    description: "检测中国大陆常规及新能源机动车号牌（排除 I/O 字母）",
+    note: "车辆识别资产信息，外发前建议脱敏",
+  },
+  {
     id: "local_user_path",
     name: "本机用户绝对路径",
     category: "path",
@@ -250,13 +314,12 @@ export function shouldRedactByProfile(
   rule: DetectionRule,
   profile: ScanProfile
 ): boolean {
-  if (profile === "strict") {
+  if (profile === "strict" || rule.category === "custom") {
     return true;
   }
   if (profile === "partner") {
     return rule.id !== "email_address";
   }
-  // internal 档位仅阻断极危凭据与高敏金融/证件 PII，保留日常办公协作信息
   return (
     rule.severity === "P0" ||
     rule.id === "china_id_card" ||

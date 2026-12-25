@@ -11,8 +11,21 @@ export const RELEASE_VERDICTS = ["BLOCK", "WARN", "PASS"] as const;
 export type ReleaseVerdict = (typeof RELEASE_VERDICTS)[number];
 
 // 敏感规则大类
-export const RULE_CATEGORIES = ["credential", "pii", "network", "path"] as const;
+export const RULE_CATEGORIES = ["credential", "pii", "network", "path", "custom"] as const;
 export type RuleCategory = (typeof RULE_CATEGORIES)[number];
+
+// 自定义敏感词配置项（支持 .shareguardrc.json）
+export interface CustomTermConfig {
+  readonly term: string;
+  readonly label?: string;
+  readonly severity?: Severity;
+}
+
+// 项目级配置文件结构（.shareguardrc.json）
+export interface ShareGuardConfig {
+  readonly customTerms: readonly CustomTermConfig[];
+  readonly allowlist: readonly string[];
+}
 
 // 规则提取出的目标值与在原文中的精确起止偏移（用于保形脱敏）
 export interface ExtractedTarget {
@@ -51,7 +64,7 @@ export interface InternalMatch {
   readonly note: string;
 }
 
-// 对外可安全落盘的发现项（不含任何敏感明文）
+// 对外可安全落盘的发现项（不含任何敏感明文，上下文来自已脱敏文本）
 export interface Finding {
   readonly ruleId: string;
   readonly ruleName: string;
@@ -66,6 +79,8 @@ export interface Finding {
   readonly placeholder: string;
   readonly matchedLength: number;
   readonly note: string;
+  readonly contextBefore?: string;
+  readonly contextAfter?: string;
 }
 
 // 本地可选留存的脱敏映射条目（仅在 --emit-map 时写入独立文件）
@@ -97,6 +112,7 @@ export interface SkippedFile {
 export interface BatchScanResult {
   readonly inputPath: string;
   readonly outputDir?: string;
+  readonly htmlReportPath?: string;
   readonly profile: ScanProfile;
   readonly scannedAt: string;
   readonly verdict: ReleaseVerdict;
@@ -106,12 +122,14 @@ export interface BatchScanResult {
   readonly files: readonly FileScanResult[];
   readonly skippedFiles: readonly SkippedFile[];
   readonly vaultMapPath?: string;
+  readonly configSource?: string;
 }
 
 // 批量扫描配置参数
 export interface ScanOptions {
   readonly inputPath: string;
   readonly outputDir?: string;
+  readonly configPath?: string;
   readonly profile: ScanProfile;
   readonly shouldEmitMap: boolean;
   readonly shouldWriteFiles: boolean;

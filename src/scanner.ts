@@ -45,12 +45,26 @@ export function computeLineAndColumn(
   return { line: lineIndex + 1, column: offset - lineStart + 1 };
 }
 
+// 判断命中文本是否在用户配置的白名单中（忽略首尾空格与常见大小写差异）
+function isAllowlisted(rawValue: string, allowSet: ReadonlySet<string>): boolean {
+  if (allowSet.size === 0) {
+    return false;
+  }
+  const normalized = rawValue.trim().toLowerCase();
+  if (allowSet.has(normalized)) {
+    return true;
+  }
+  const compact = normalized.replace(/[\s-]/g, "");
+  return allowSet.has(compact);
+}
+
 // 执行单条规则的全部匹配（复制正则对象以规避 lastIndex 跨调用污染）
 function runSingleRule(
   content: string,
   filePath: string,
   lineStarts: readonly number[],
-  rule: DetectionRule
+  rule: DetectionRule,
+  allowSet: ReadonlySet<string>
 ): InternalMatch[] {
   const flags = rule.pattern.flags.includes("d")
     ? rule.pattern.flags
@@ -74,7 +88,7 @@ function runSingleRule(
           startOffset: execResult.index,
           endOffset: execResult.index + execResult[0].length,
         };
-    if (target === null) {
+    if (target === null || isAllowlisted(target.rawValue, allowSet)) {
       continue;
     }
     if (rule.validate && !rule.validate(target.rawValue, execResult)) {
@@ -131,20 +145,22 @@ export function resolveOverlappingMatches(
   return selected.sort((a, b) => a.startOffset - b.startOffset);
 }
 
-// 按指定策略扫描一段文本并返回无重叠的内部匹配列表
+// 按指定策略与可选白名单扫描一段文本，返回无重叠的内部匹配列表
 export function scanContent(
   content: string,
   filePath: string,
   profile: ScanProfile = "strict",
-  rules: readonly DetectionRule[] = DEFAULT_RULES
+  rules: readonly DetectionRule[] = DEFAULT_RULES,
+  allowlist: readonly string[] = []
 ): InternalMatch[] {
   const lineStarts = buildLineStarts(content);
+  const allowSet = new Set(allowlist.map((item) => item.trim().toLowerCase()));
   const rawMatches: InternalMatch[] = [];
   for (const rule of rules) {
     if (!shouldRedactByProfile(rule, profile)) {
       continue;
     }
-    rawMatches.push(...runSingleRule(content, filePath, lineStarts, rule));
+    rawMatches.push(...runSingleRule(content, filePath, lineStarts, rule, allowSet));
   }
   return resolveOverlappingMatches(rawMatches);
 }

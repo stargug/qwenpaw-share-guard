@@ -2,12 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import type {
   BatchScanResult,
+  DetectionRule,
   FileScanResult,
   RedactionMapEntry,
   ScanOptions,
+  ShareGuardConfig,
   SkippedFile,
 } from "./types.ts";
-import { scanContent } from "./scanner.ts";
+import { compileCustomTermRules, loadShareGuardConfig } from "./config.ts";
+import { formatHtmlReport } from "./html-reporter.ts";
+import { isOfficeExtension, processOfficeBuffer } from "./office.ts";
 import { redactContent } from "./redactor.ts";
 import {
   countBySeverity,
@@ -15,8 +19,10 @@ import {
   formatJsonReport,
   formatMarkdownReport,
 } from "./reporter.ts";
+import { DEFAULT_RULES } from "./rules.ts";
+import { scanContent } from "./scanner.ts";
 
-// 仅扫描常见文本、配置、代码与日志扩展名，避免损坏二进制文件
+// 仅扫描支持的文本、配置、代码、日志与 Office 文档扩展名
 const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   ".md",
   ".txt",
@@ -41,6 +47,9 @@ const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   ".sh",
   ".ps1",
   ".sql",
+  ".docx",
+  ".xlsx",
+  ".pptx",
 ]);
 
 const IGNORED_DIRS: ReadonlySet<string> = new Set([
@@ -50,7 +59,7 @@ const IGNORED_DIRS: ReadonlySet<string> = new Set([
   "sanitized-output",
 ]);
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 // 递归收集待扫描文件与跳过项
 function collectTargetFiles(
@@ -65,18 +74,11 @@ function collectTargetFiles(
     if (IGNORED_DIRS.has(baseName)) {
       return;
     }
-    const entries = fs.readdirSync(currentPath);
-    for (const entry of entries) {
-      collectTargetFiles(
-        rootPath,
-        path.join(currentPath, entry),
-        targets,
-        skippedFiles
-      );
+    for (const entry of fs.readdirSync(currentPath)) {
+      collectTargetFiles(rootPath, path.join(currentPath, entry), targets, skippedFiles);
     }
     return;
   }
-
   const relativePath =
     path.relative(rootPath, currentPath).replaceAll("\\", "/") ||
     path.basename(currentPath);
@@ -84,12 +86,15 @@ function collectTargetFiles(
   const baseName = path.basename(currentPath).toLowerCase();
   const isEnvFile = baseName === ".env" || baseName.startsWith(".env.");
 
+  if (baseName === ".shareguardrc.json") {
+    return;
+  }
   if (!SUPPORTED_EXTENSIONS.has(ext) && !isEnvFile) {
-    skippedFiles.push({ relativePath, reason: "非支持文本扩展名" });
+    skippedFiles.push({ relativePath, reason: "非支持文本或 Office 扩展名" });
     return;
   }
   if (stats.size > MAX_FILE_BYTES) {
-    skippedFiles.push({ relativePath, reason: "超过 5 MB 体积上限" });
+    skippedFiles.push({ relativePath, reason: "超过 10 MB 体积上限" });
     return;
   }
   targets.push(currentPath);
@@ -103,55 +108,78 @@ function buildSanitizedPath(outputDir: string, relativePath: string): string {
   return path.join(outputDir, ...relDir, sanitizedFileName);
 }
 
-// 安全写入文本文件（自动创建父目录）
-function writeFileSafely(targetPath: string, content: string): void {
+function writeBufferSafely(targetPath: string, content: string | Buffer): void {
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, content, "utf8");
+  fs.writeFileSync(targetPath, content);
 }
 
-// 处理单个文件的读取、扫描、脱敏与可选写出
+// 处理单个文本或 Office 文档的扫描、脱敏与可选写出
 function processSingleFile(
   filePath: string,
   baseRoot: string,
   options: ScanOptions,
+  rules: readonly DetectionRule[],
+  config: ShareGuardConfig,
   allVaultEntries: RedactionMapEntry[]
 ): FileScanResult {
   const relativePath =
     path.relative(baseRoot, filePath).replaceAll("\\", "/") ||
     path.basename(filePath);
-  const content = fs.readFileSync(filePath, "utf8");
-  const matches = scanContent(content, relativePath, options.profile);
-  const redacted = redactContent(content, matches);
-  allVaultEntries.push(...redacted.vaultEntries);
+  const ext = path.extname(filePath).toLowerCase();
+
+  let outputPayload: string | Buffer;
+  let findings;
+  if (isOfficeExtension(ext)) {
+    const officeResult = processOfficeBuffer(
+      fs.readFileSync(filePath),
+      relativePath,
+      ext,
+      options.profile,
+      rules,
+      config.allowlist
+    );
+    outputPayload = officeResult.redactedBuffer;
+    findings = officeResult.findings;
+    allVaultEntries.push(...officeResult.vaultEntries);
+  } else {
+    const textContent = fs.readFileSync(filePath, "utf8");
+    const matches = scanContent(textContent, relativePath, options.profile, rules, config.allowlist);
+    const redacted = redactContent(textContent, matches);
+    outputPayload = redacted.redactedContent;
+    findings = redacted.findings;
+    allVaultEntries.push(...redacted.vaultEntries);
+  }
 
   const fileResultBase: FileScanResult = {
     filePath,
     relativePath,
-    findings: redacted.findings,
-    verdict: determineVerdict(redacted.findings),
-    countsBySeverity: countBySeverity(redacted.findings),
+    findings,
+    verdict: determineVerdict(findings),
+    countsBySeverity: countBySeverity(findings),
   };
 
   if (options.shouldWriteFiles && options.outputDir) {
     const outFilePath = buildSanitizedPath(options.outputDir, relativePath);
-    writeFileSafely(outFilePath, redacted.redactedContent);
+    writeBufferSafely(outFilePath, outputPayload);
     return { ...fileResultBase, outputPath: outFilePath };
   }
   return fileResultBase;
 }
 
-// 写出审计报告与（仅按需）本地映射表
+// 写出 Markdown / JSON / 交互式 HTML Diff 报告与（按需）本地映射表
 function writeBatchArtifacts(
   outputDir: string,
   result: BatchScanResult,
   vaultEntries: readonly RedactionMapEntry[],
   shouldEmitMap: boolean
-): string | undefined {
-  writeFileSafely(path.join(outputDir, "privacy-report.md"), formatMarkdownReport(result));
-  writeFileSafely(path.join(outputDir, "privacy-report.json"), formatJsonReport(result));
+): { readonly htmlReportPath: string; readonly vaultMapPath?: string } {
+  const htmlReportPath = path.join(outputDir, "privacy-report.html");
+  writeBufferSafely(path.join(outputDir, "privacy-report.md"), formatMarkdownReport(result));
+  writeBufferSafely(path.join(outputDir, "privacy-report.json"), formatJsonReport(result));
+  writeBufferSafely(htmlReportPath, formatHtmlReport(result));
 
   if (!shouldEmitMap) {
-    return undefined;
+    return { htmlReportPath };
   }
   const vaultMapPath = path.join(outputDir, ".local-vault-map.json");
   const vaultPayload = {
@@ -159,8 +187,8 @@ function writeBatchArtifacts(
     generatedAt: result.scannedAt,
     entries: vaultEntries,
   };
-  writeFileSafely(vaultMapPath, JSON.stringify(vaultPayload, null, 2));
-  return vaultMapPath;
+  writeBufferSafely(vaultMapPath, JSON.stringify(vaultPayload, null, 2));
+  return { htmlReportPath, vaultMapPath };
 }
 
 // 执行单文件或目录级批量扫描与脱敏流水线
@@ -169,6 +197,12 @@ export function runBatchScan(options: ScanOptions): BatchScanResult {
   if (!fs.existsSync(resolvedInput)) {
     throw new Error(`输入路径不存在：${resolvedInput}`);
   }
+  const loaded = loadShareGuardConfig(resolvedInput, options.configPath);
+  const effectiveRules: readonly DetectionRule[] = [
+    ...DEFAULT_RULES,
+    ...compileCustomTermRules(loaded.config),
+  ];
+
   const stats = fs.statSync(resolvedInput);
   const baseRoot = stats.isDirectory() ? resolvedInput : path.dirname(resolvedInput);
   const targets: string[] = [];
@@ -178,7 +212,9 @@ export function runBatchScan(options: ScanOptions): BatchScanResult {
   const fileResults: FileScanResult[] = [];
   const vaultEntries: RedactionMapEntry[] = [];
   for (const target of targets) {
-    fileResults.push(processSingleFile(target, baseRoot, options, vaultEntries));
+    fileResults.push(
+      processSingleFile(target, baseRoot, options, effectiveRules, loaded.config, vaultEntries)
+    );
   }
 
   const allFindings = fileResults.flatMap((file) => file.findings);
@@ -192,6 +228,7 @@ export function runBatchScan(options: ScanOptions): BatchScanResult {
     countsBySeverity: countBySeverity(allFindings),
     files: fileResults,
     skippedFiles,
+    ...(loaded.sourcePath ? { configSource: loaded.sourcePath } : {}),
   };
 
   if (options.shouldWriteFiles && options.outputDir) {
@@ -200,15 +237,17 @@ export function runBatchScan(options: ScanOptions): BatchScanResult {
       ...baseResult,
       outputDir: resolvedOut,
     };
-    const vaultMapPath = writeBatchArtifacts(
+    const artifacts = writeBatchArtifacts(
       resolvedOut,
       resultWithOut,
       vaultEntries,
       options.shouldEmitMap
     );
-    return vaultMapPath
-      ? { ...resultWithOut, vaultMapPath }
-      : resultWithOut;
+    return {
+      ...resultWithOut,
+      htmlReportPath: artifacts.htmlReportPath,
+      ...(artifacts.vaultMapPath ? { vaultMapPath: artifacts.vaultMapPath } : {}),
+    };
   }
   return baseResult;
 }

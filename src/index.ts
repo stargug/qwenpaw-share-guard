@@ -1,6 +1,16 @@
 export { runBatchScan } from "./batch.ts";
-export { redactContent } from "./redactor.ts";
-export type { RedactionResult } from "./redactor.ts";
+export { compileCustomTermRules, loadShareGuardConfig } from "./config.ts";
+export { formatHtmlReport } from "./html-reporter.ts";
+export {
+  OFFICE_EXTENSIONS,
+  escapeXml,
+  isOfficeExtension,
+  processOfficeBuffer,
+  unescapeXml,
+} from "./office.ts";
+export type { OfficeProcessResult } from "./office.ts";
+export { createRedactionState, redactContent } from "./redactor.ts";
+export type { RedactionResult, RedactionState } from "./redactor.ts";
 export {
   countBySeverity,
   determineVerdict,
@@ -20,6 +30,7 @@ export {
   isValidLuhn,
   maskPreview,
 } from "./validators.ts";
+export { crc32, readZipEntries, writeZipEntries } from "./zip-store.ts";
 export {
   RELEASE_VERDICTS,
   RULE_CATEGORIES,
@@ -28,6 +39,7 @@ export {
 } from "./types.ts";
 export type {
   BatchScanResult,
+  CustomTermConfig,
   DetectionRule,
   ExtractedTarget,
   FileScanResult,
@@ -39,5 +51,6 @@ export type {
   ScanOptions,
   ScanProfile,
   Severity,
+  ShareGuardConfig,
   SkippedFile,
 } from "./types.ts";
