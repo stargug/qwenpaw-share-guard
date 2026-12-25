@@ -1,0 +1,8 @@
+# 100% 虚构合成排障日志样例，仅用于演示 qwenpaw-share-guard
+2026-12-25T10:12:01Z INFO  service=order-gateway version=10.2.4 status=boot_ok
+2026-12-25T10:12:04Z DEBUG db_connect uri=postgresql://app_user:DemoPass#2026@10.24.8.15:5432/orders_db
+2026-12-25T10:12:06Z WARN  retry_upstream host=192.168.10.42 latency_ms=842
+2026-12-25T10:12:08Z DEBUG headers Authorization: Bearer DemoTok9a8b7c6d5e4f3g2h
+2026-12-25T10:12:09Z TRACE token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZW1vX3VzZXJfMDEiLCJyb2xlIjoidmlld2VyIn0.fakeSigValue1234567890
+2026-12-25T10:12:11Z INFO  retry_upstream host=192.168.10.42 status=200
+2026-12-25T10:12:15Z INFO  healthcheck path=/healthz ok=true

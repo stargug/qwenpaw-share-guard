@@ -1,0 +1,9 @@
+node_modules/
+dist/
+sanitized-output/
+.local-vault-map.json
+tmp/
+.env
+.env.*
+*.log
+!examples/*.log

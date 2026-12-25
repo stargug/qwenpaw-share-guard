@@ -1,0 +1,28 @@
+{
+  "name": "qwenpaw-share-guard",
+  "version": "0.1.0",
+  "description": "Zero-dependency deterministic privacy scanner and format-preserving redaction engine for QwenPaw Agent Card.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "share-guard": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "check:card": "node scripts/check-card.mjs",
+    "scan": "node src/cli.ts scan",
+    "demo": "node src/cli.ts scan examples --out sanitized-output/demo --profile strict --emit-map",
+    "verify": "npm run typecheck && npm run check:card && npm test && npm run demo"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

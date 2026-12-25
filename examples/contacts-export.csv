@@ -1,0 +1,3 @@
+name,mobile,email,id_or_order_no,card_or_waybill_no,note
+林小明,13812345678,lin.xiaoming@demo-corp.cn,110101199506150013,6222021234567894,合成合法身份证与合法Luhn银行卡（应检出）
+王小二,13700001111,user@example.com,110101199506150011,8888123412341234,非法校验位18位订单号与非法Luhn单号（不应误报）

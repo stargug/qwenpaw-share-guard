@@ -1,0 +1,33 @@
+{
+  "name": "share-guard",
+  "displayName": "文档外发隐私审查员 (ShareGuard)",
+  "description": "在文档、日志、配置文件或代码对外分享前，执行「零依赖确定性扫描 + 保形脱敏 + 语义级隐私二审」两阶段审查，阻断密钥与凭据泄露，生成无明文审计报告与可安全外发副本。",
+  "version": "0.1.0",
+  "provider": {
+    "organization": "ModelScope Community Contributor",
+    "url": "https://modelscope.cn"
+  },
+  "supportedInterfaces": [
+    {
+      "url": "https://example.invalid/qwenpaw/share-guard/a2a/v1",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false,
+    "extensions": []
+  },
+  "defaultInputModes": ["text/plain", "application/json", "text/markdown"],
+  "defaultOutputModes": ["text/plain", "application/json", "text/markdown"],
+  "skills": [
+    {
+      "id": "share-guard",
+      "name": "ShareGuard Privacy Audit & Redaction",
+      "description": "Deterministically scans files for P0 secrets, checksum-validated PII (China ID / Luhn bank cards / phone / email), and internal network/path leaks, then produces format-preserving sanitized copies and zero-plaintext audit reports.",
+      "tags": ["privacy", "redaction", "security-audit", "compliance", "pii"]
+    }
+  ],
+  "securitySchemes": {}
+}

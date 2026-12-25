@@ -1,0 +1,14 @@
+{
+  "_comment": "100% 虚构合成配置样例，用于验证保形脱敏（脱敏后仍可被 JSON.parse 正常解析）与占位符防误报",
+  "serviceName": "demo-share-guard-app",
+  "version": "10.2.4",
+  "environment": "production",
+  "upstreamHost": "api.gateway.local",
+  "api_key": "DemoKey98x76c54v32b10",
+  "client_secret": "SecDemo#2026XyZ789",
+  "templatePlaceholder": {
+    "api_key": "YOUR_API_KEY_HERE",
+    "access_token": "${OPENAI_API_KEY}"
+  },
+  "workspacePath": "/home/demo_dev/services/orders/config.json"
+}
